@@ -45,21 +45,40 @@ async function cargarNominaDesdeSupabase() {
     return;
   }
 
-  setCargando('Cargando nómina desde Supabase...');
+  setCargando('Cargando nómina completa desde Supabase...');
 
-  const { data, error } = await supabaseClient
-    .from(TABLA_NOMINA)
-    .select('*')
-    .order('nombre', { ascending: true });
+  const tamanoPagina = 1000;
+  let desde = 0;
+  let todosLosDatos = [];
 
-  if (error) {
-    console.error('Error al leer de Supabase:', error);
-    alert('Error al cargar los datos desde Supabase: ' + error.message);
-    actualizarTablas();
-    return;
+  while (true) {
+    const { data, error } = await supabaseClient
+      .from(TABLA_NOMINA)
+      .select('*')
+      .order('nombre', { ascending: true })
+      .range(desde, desde + tamanoPagina - 1);
+
+    if (error) {
+      console.error('Error al leer de Supabase:', error);
+      alert('Error al cargar los datos desde Supabase: ' + error.message);
+      actualizarTablas();
+      return;
+    }
+
+    if (!data || data.length === 0) {
+      break;
+    }
+
+    todosLosDatos = todosLosDatos.concat(data);
+
+    if (data.length < tamanoPagina) {
+      break;
+    }
+
+    desde += tamanoPagina;
   }
 
-  nomina = (data || []).map(normalizarFilaDB);
+  nomina = todosLosDatos.map(normalizarFilaDB);
   actualizarTablas();
 
   const dashVisible = !document.getElementById('sec-dashboard')?.classList.contains('hidden');
