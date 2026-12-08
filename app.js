@@ -1,13 +1,71 @@
-// Base de datos local
-let nomina = JSON.parse(localStorage.getItem('votos_nomina')) || [];
+// Configuración de Supabase
+const SUPABASE_URL = 'https://evwxzbnsotdaxjifwxnh.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_Psw8EiuUJuEkEzwK9P2l1g_m8xZyoPB';
+const TABLA_NOMINA = 'nomina_votos';
+
+const supabaseClient = window.supabase
+  ? window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY)
+  : null;
+
+let nomina = [];
 let trabajadorSeleccionado = null;
 
-document.addEventListener('DOMContentLoaded', () => {
-  actualizarTablas();
+document.addEventListener('DOMContentLoaded', async () => {
+  await cargarNominaDesdeSupabase();
 });
 
-function guardarEnStorage() {
-  localStorage.setItem('votos_nomina', JSON.stringify(nomina));
+function setCargando(mensaje) {
+  const tbodyUltimos = document.getElementById('tabla-ultimos-votos');
+  const tbodyNomina = document.getElementById('tabla-nomina');
+  if (tbodyUltimos) {
+    tbodyUltimos.innerHTML = `<tr><td colspan="5" class="p-4 text-center text-slate-500">${mensaje}</td></tr>`;
+  }
+  if (tbodyNomina) {
+    tbodyNomina.innerHTML = `<tr><td colspan="6" class="p-4 text-center text-slate-500">${mensaje}</td></tr>`;
+  }
+}
+
+function normalizarFilaDB(row) {
+  return {
+    nacionalidad: row.nacionalidad || 'V',
+    cedula: String(row.cedula || '').trim(),
+    nombre: row.nombre || 'SIN NOMBRE',
+    ambito: row.ambito || 'CPC',
+    direccion: row.direccion || 'CPC GENERAL',
+    estado: row.estado || 'Distrito Capital',
+    cargo: row.cargo || 'N/A',
+    voto: Boolean(row.voto),
+    hora: row.hora || null
+  };
+}
+
+async function cargarNominaDesdeSupabase() {
+  if (!supabaseClient) {
+    alert('No se cargó el SDK de Supabase. Verifica la etiqueta <script> en tu HTML.');
+    return;
+  }
+
+  setCargando('Cargando nómina desde Supabase...');
+
+  const { data, error } = await supabaseClient
+    .from(TABLA_NOMINA)
+    .select('*')
+    .order('nombre', { ascending: true });
+
+  if (error) {
+    console.error('Error al leer de Supabase:', error);
+    alert('Error al cargar los datos desde Supabase: ' + error.message);
+    actualizarTablas();
+    return;
+  }
+
+  nomina = (data || []).map(normalizarFilaDB);
+  actualizarTablas();
+
+  const dashVisible = !document.getElementById('sec-dashboard')?.classList.contains('hidden');
+  if (dashVisible) {
+    actualizarDashboard();
+  }
 }
 
 function cambiarPestana(pestana) {
@@ -59,7 +117,7 @@ function buscarCedula() {
   infoBox.classList.remove('hidden');
 
   if (enBase.voto) {
-    statusVoto.innerText = "YA EJERCIÓ SU VOTO (" + enBase.hora + ")";
+    statusVoto.innerText = "YA EJERCIÓ SU VOTO (" + (enBase.hora || '') + ")";
     statusVoto.className = "mt-2 text-center py-1 rounded text-xs font-bold bg-rose-100 text-rose-700 border border-rose-300";
     btnVotar.classList.add('hidden');
   } else {
@@ -69,16 +127,30 @@ function buscarCedula() {
   }
 }
 
-function confirmarVoto() {
-  if (!trabajadorSeleccionado) return;
+async function confirmarVoto() {
+  if (!trabajadorSeleccionado || !supabaseClient) return;
 
   const ahora = new Date();
   const horaFormateada = ahora.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 
+  const { error } = await supabaseClient
+    .from(TABLA_NOMINA)
+    .update({
+      voto: true,
+      hora: horaFormateada,
+      updated_at: new Date().toISOString()
+    })
+    .eq('cedula', trabajadorSeleccionado.cedula);
+
+  if (error) {
+    console.error('Error al confirmar voto:', error);
+    alert('No se pudo guardar el voto en Supabase: ' + error.message);
+    return;
+  }
+
   trabajadorSeleccionado.voto = true;
   trabajadorSeleccionado.hora = horaFormateada;
 
-  guardarEnStorage();
   actualizarTablas();
   buscarCedula();
 }
@@ -95,12 +167,12 @@ function actualizarTablas() {
     [...votaron].reverse().slice(0, 8).forEach(p => {
       const tr = document.createElement('tr');
       tr.className = 'border-b hover:bg-slate-50';
-      tr.innerHTML = 
+      tr.innerHTML =
         '<td class="p-3 font-mono font-bold text-slate-700">' + (p.nacionalidad || 'V') + '-' + p.cedula + '</td>' +
         '<td class="p-3 font-semibold">' + p.nombre + '</td>' +
         '<td class="p-3"><span class="px-2 py-0.5 rounded text-xs font-bold ' + (p.ambito === 'CPC' ? 'bg-amber-100 text-amber-800' : 'bg-blue-100 text-blue-800') + '">' + p.ambito + '</span></td>' +
         '<td class="p-3">' + (p.ambito === 'CPC' ? p.direccion : p.estado) + '</td>' +
-        '<td class="p-3 text-emerald-600 font-bold">' + p.hora + '</td>';
+        '<td class="p-3 text-emerald-600 font-bold">' + (p.hora || '-') + '</td>';
       tbodyUltimos.appendChild(tr);
     });
   }
@@ -117,11 +189,11 @@ function actualizarTablas() {
   nomina.forEach(p => {
     const tr = document.createElement('tr');
     tr.className = 'border-b hover:bg-slate-50';
-    const estadoVoto = p.voto 
-      ? '<span class="px-2 py-1 rounded text-xs font-bold bg-emerald-100 text-emerald-800">Votó (' + p.hora + ')</span>'
+    const estadoVoto = p.voto
+      ? '<span class="px-2 py-1 rounded text-xs font-bold bg-emerald-100 text-emerald-800">Votó (' + (p.hora || '') + ')</span>'
       : '<span class="px-2 py-1 rounded text-xs font-bold bg-slate-100 text-slate-600">No Votó</span>';
 
-    tr.innerHTML = 
+    tr.innerHTML =
       '<td class="p-3 font-mono font-bold text-slate-800">' + (p.nacionalidad || 'V') + '-' + p.cedula + '</td>' +
       '<td class="p-3 font-medium">' + p.nombre + '</td>' +
       '<td class="p-3 font-bold text-xs"><span class="px-2 py-0.5 rounded ' + (p.ambito === 'CPC' ? 'bg-amber-100 text-amber-800' : 'bg-blue-100 text-blue-800') + '">' + p.ambito + '</span></td>' +
@@ -143,9 +215,7 @@ function actualizarDashboard() {
   document.getElementById('kpi-faltantes').innerText = noVotaron;
   document.getElementById('kpi-porcentaje').innerText = porcentajeTotal + '%';
 
-  // -------------------------------------------------------------
-  // 1. CONSOLIDADO DIRECCIONES (CPC CARACAS) - LADO IZQUIERDO
-  // -------------------------------------------------------------
+  // 1. CONSOLIDADO DIRECCIONES (CPC CARACAS)
   const dirMap = {};
   nomina.filter(p => p.ambito === 'CPC').forEach(p => {
     if (!dirMap[p.direccion]) dirMap[p.direccion] = { nomina: 0, votaron: 0, noVotaron: 0 };
@@ -154,8 +224,7 @@ function actualizarDashboard() {
     else dirMap[p.direccion].noVotaron++;
   });
 
-  // Convertir a Array y calcular porcentaje para ORDENAR de mayor a menor
-  let listDirecciones = Object.keys(dirMap).map(dir => {
+  const listDirecciones = Object.keys(dirMap).map(dir => {
     const nom = dirMap[dir].nomina;
     const vot = dirMap[dir].votaron;
     const pct = nom > 0 ? (vot / nom) * 100 : 0;
@@ -166,10 +235,7 @@ function actualizarDashboard() {
       noVotaron: dirMap[dir].noVotaron,
       porcentaje: pct
     };
-  });
-
-  // Ordenar Dinámicamente: Mayor Porcentaje a Menor Porcentaje
-  listDirecciones.sort((a, b) => b.porcentaje - a.porcentaje || b.votaron - a.votaron);
+  }).sort((a, b) => b.porcentaje - a.porcentaje || b.votaron - a.votaron);
 
   const tbodyDirecciones = document.getElementById('tabla-consolidado-direcciones');
   tbodyDirecciones.innerHTML = '';
@@ -210,9 +276,7 @@ function actualizarDashboard() {
     </tr>
   `;
 
-  // -------------------------------------------------------------
-  // 2. CONSOLIDADO ESTADOS DE VENEZUELA - LADO DERECHO
-  // -------------------------------------------------------------
+  // 2. CONSOLIDADO ESTADOS DE VENEZUELA
   const estMap = {};
   nomina.filter(p => p.ambito === 'ESTADOS').forEach(p => {
     if (!estMap[p.estado]) estMap[p.estado] = { nomina: 0, votaron: 0, noVotaron: 0 };
@@ -221,8 +285,7 @@ function actualizarDashboard() {
     else estMap[p.estado].noVotaron++;
   });
 
-  // Convertir a Array y calcular porcentaje para ORDENAR de mayor a menor
-  let listEstados = Object.keys(estMap).map(est => {
+  const listEstados = Object.keys(estMap).map(est => {
     const nom = estMap[est].nomina;
     const vot = estMap[est].votaron;
     const pct = nom > 0 ? (vot / nom) * 100 : 0;
@@ -233,10 +296,7 @@ function actualizarDashboard() {
       noVotaron: estMap[est].noVotaron,
       porcentaje: pct
     };
-  });
-
-  // Ordenar Dinámicamente: Mayor Porcentaje a Menor Porcentaje
-  listEstados.sort((a, b) => b.porcentaje - a.porcentaje || b.votaron - a.votaron);
+  }).sort((a, b) => b.porcentaje - a.porcentaje || b.votaron - a.votaron);
 
   const tbodyEstados = document.getElementById('tabla-consolidado-estados');
   tbodyEstados.innerHTML = '';
@@ -278,13 +338,13 @@ function actualizarDashboard() {
   `;
 }
 
-// LECTURA PRECISA DE ARCHIVO EXCEL
+// LECTURA PRECISA DE ARCHIVO EXCEL + UPSERT EN SUPABASE
 function cargarArchivoExcel(e) {
   const file = e.target.files[0];
   if (!file) return;
 
   const reader = new FileReader();
-  reader.onload = function(evt) {
+  reader.onload = async function(evt) {
     const data = new Uint8Array(evt.target.result);
     const workbook = XLSX.read(data, { type: 'array' });
     const firstSheet = workbook.SheetNames[0];
@@ -313,7 +373,10 @@ function cargarArchivoExcel(e) {
 
     const jsonRows = XLSX.utils.sheet_to_json(sheet, { range: headerRowIdx, defval: "" });
 
-    nomina = jsonRows.map(row => {
+    // Evitar duplicados por cédula dentro del mismo Excel
+    const mapaRegistros = new Map();
+
+    jsonRows.forEach(row => {
       const keyCedula = Object.keys(row).find(k => k.trim().toUpperCase().includes("CEDULA") || k.trim().toUpperCase().includes("CÉDULA"));
       const keyNombre = Object.keys(row).find(k => k.trim().toUpperCase().includes("APELLIDOS") || k.trim().toUpperCase().includes("NOMBRE"));
       const keyDireccion = Object.keys(row).find(k => k.trim().toUpperCase().includes("UNIDAD") || k.trim().toUpperCase().includes("DIRECCION") || k.trim().toUpperCase().includes("DIRECCIÓN"));
@@ -322,15 +385,19 @@ function cargarArchivoExcel(e) {
       const keyCargo = Object.keys(row).find(k => k.trim().toUpperCase().includes("CARGO"));
 
       const valCedula = keyCedula ? row[keyCedula].toString().trim().replace(/^V-|^E-|^V|^E/, '') : "";
+      if (!valCedula || isNaN(valCedula)) return;
+
       const valNombre = keyNombre ? row[keyNombre].toString().trim() : "SIN NOMBRE";
       const valDireccion = keyDireccion ? row[keyDireccion].toString().trim() : "CPC GENERAL";
       const valEstado = keyEstado ? row[keyEstado].toString().trim() : "Distrito Capital";
       const valNac = keyNac ? row[keyNac].toString().trim() : "V";
       const valCargo = keyCargo ? row[keyCargo].toString().trim() : "N/A";
-
       const esEstado = valEstado.toUpperCase() !== "DISTRITO CAPITAL" && valEstado.toUpperCase() !== "CPC";
 
-      return {
+      // Conserva voto previo si ya existía en memoria
+      const previo = nomina.find(p => p.cedula === valCedula);
+
+      mapaRegistros.set(valCedula, {
         nacionalidad: valNac || "V",
         cedula: valCedula,
         nombre: valNombre,
@@ -338,19 +405,37 @@ function cargarArchivoExcel(e) {
         direccion: valDireccion,
         estado: valEstado,
         cargo: valCargo,
-        voto: false,
-        hora: null
-      };
-    }).filter(p => p.cedula !== "" && !isNaN(p.cedula));
+        voto: previo ? previo.voto : false,
+        hora: previo ? previo.hora : null,
+        updated_at: new Date().toISOString()
+      });
+    });
 
-    if (nomina.length === 0) {
+    const registrosAEnviar = Array.from(mapaRegistros.values());
+
+    if (registrosAEnviar.length === 0) {
       alert("No se cargaron cédulas numéricas válidas.");
       return;
     }
 
-    guardarEnStorage();
-    actualizarTablas();
-    alert(`¡Éxito! Se cargaron ${nomina.length} trabajadores a la nómina oficial.`);
+    // Enviar en lotes de 500 registros para evitar límites de payload
+    const tamanoLote = 500;
+    for (let i = 0; i < registrosAEnviar.length; i += tamanoLote) {
+      const lote = registrosAEnviar.slice(i, i + tamanoLote);
+      const { error } = await supabaseClient
+        .from(TABLA_NOMINA)
+        .upsert(lote, { onConflict: 'cedula' });
+
+      if (error) {
+        console.error('Error al subir lote a Supabase:', error);
+        alert('Error al guardar en Supabase: ' + error.message);
+        return;
+      }
+    }
+
+    await cargarNominaDesdeSupabase();
+    alert(`¡Éxito! Se sincronizaron ${registrosAEnviar.length} trabajadores en Supabase.`);
+    e.target.value = '';
   };
   reader.readAsArrayBuffer(file);
 }
@@ -375,7 +460,6 @@ function exportarExcel() {
     return;
   }
 
-  // 1. Direcciones CPC ordenadas por Porcentaje
   const dirMap = {};
   nomina.filter(p => p.ambito === 'CPC').forEach(p => {
     if (!dirMap[p.direccion]) dirMap[p.direccion] = { NOMINA: 0, VOTARON: 0, "NO VOTARON": 0 };
@@ -398,7 +482,6 @@ function exportarExcel() {
     };
   }).sort((a, b) => b._pct - a._pct).map(({ _pct, ...rest }) => rest);
 
-  // 2. Estados ordenados por Porcentaje
   const estMap = {};
   nomina.filter(p => p.ambito === 'ESTADOS').forEach(p => {
     if (!estMap[p.estado]) estMap[p.estado] = { NOMINA: 0, VOTARON: 0, "NO VOTARON": 0 };
@@ -421,7 +504,6 @@ function exportarExcel() {
     };
   }).sort((a, b) => b._pct - a._pct).map(({ _pct, ...rest }) => rest);
 
-  // 3. Detalle de Trabajadores
   const dataDetalle = nomina.map(p => ({
     "NACIONALIDAD": p.nacionalidad || "V",
     "CÉDULA": p.cedula,
@@ -443,10 +525,24 @@ function exportarExcel() {
   XLSX.writeFile(wb, `Reporte_Control_Votos_IPOSTEL_${hoy}.xlsx`);
 }
 
-function limpiarDatos() {
-  if (confirm("¿Desea reiniciar todos los datos de la nómina y votos?")) {
+async function limpiarDatos() {
+  if (!supabaseClient) return;
+  if (confirm("¿Desea reiniciar todos los datos de la nómina y votos en Supabase?")) {
+    const { error } = await supabaseClient
+      .from(TABLA_NOMINA)
+      .delete()
+      .neq('cedula', '');
+
+    if (error) {
+      console.error('Error al limpiar datos:', error);
+      alert('No se pudieron borrar los registros en Supabase: ' + error.message);
+      return;
+    }
+
     nomina = [];
-    guardarEnStorage();
+    trabajadorSeleccionado = null;
+    document.getElementById('info-trabajador')?.classList.add('hidden');
     actualizarTablas();
+    actualizarDashboard();
   }
 }

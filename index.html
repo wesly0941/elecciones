@@ -4,14 +4,17 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Sistema de Control de Votos - IPOSTEL</title>
-  
+
   <!-- Tailwind CSS & FontAwesome -->
   <script src="https://cdn.tailwindcss.com"></script>
   <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
-  
+
   <!-- SheetJS para Leer/Escribir Excel (.xlsx) -->
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-  
+
+  <!-- Supabase JS SDK -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+
   <!-- Estilos Personalizados -->
   <link rel="stylesheet" href="styles.css">
 </head>
@@ -129,7 +132,7 @@
 
       <!-- Tablas Consolidadas: Direcciones a la Izquierda, Estados a la Derecha -->
       <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
-        
+
         <!-- LADO IZQUIERDO: CONSOLIDADO DIRECCIONES (CPC CARACAS) -->
         <div class="bg-white p-5 rounded-xl shadow-sm border border-slate-200">
           <h3 class="font-bold text-slate-800 mb-3 text-sm flex items-center gap-2">
@@ -190,7 +193,7 @@
           <button onclick="descargarPlantillaExcel()" class="bg-slate-800 hover:bg-slate-900 text-white font-bold text-xs px-4 py-2.5 rounded-lg transition-colors flex items-center gap-2">
             <i class="fa-solid fa-download"></i> Descargar Plantilla Excel
           </button>
-          
+
           <label class="bg-amber-500 hover:bg-amber-600 text-slate-900 font-bold text-xs px-4 py-2.5 rounded-lg transition-colors cursor-pointer flex items-center gap-2 shadow">
             <i class="fa-solid fa-file-upload text-sm"></i> Cargar Nómina Excel
             <input type="file" id="input-excel" accept=".xlsx, .xls, .csv" onchange="cargarArchivoExcel(event)" class="hidden">
