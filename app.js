@@ -55,7 +55,7 @@ async function cargarNominaDesdeSupabase() {
     const { data, error } = await supabaseClient
       .from(TABLA_NOMINA)
       .select('*')
-      .order('nombre', { ascending: true })
+      .order('cedula', { ascending: true })
       .range(desde, desde + tamanoPagina - 1);
 
     if (error) {
@@ -78,13 +78,12 @@ async function cargarNominaDesdeSupabase() {
     desde += tamanoPagina;
   }
 
+  // Ordenar alfabéticamente en memoria para evitar cortes por paginación
+  todosLosDatos.sort((a, b) => (a.nombre || '').localeCompare(b.nombre || ''));
+
   nomina = todosLosDatos.map(normalizarFilaDB);
   actualizarTablas();
-
-  const dashVisible = !document.getElementById('sec-dashboard')?.classList.contains('hidden');
-  if (dashVisible) {
-    actualizarDashboard();
-  }
+  actualizarDashboard();
 }
 
 function cambiarPestana(pestana) {
@@ -106,7 +105,7 @@ function cambiarPestana(pestana) {
 
 function buscarCedula() {
   let cedulaBusqueda = document.getElementById('input-cedula').value.trim().toUpperCase();
-  cedulaBusqueda = cedulaBusqueda.replace(/^V-|^E-|^V|^E/, '').trim();
+  cedulaBusqueda = cedulaBusqueda.replace(/^V-|^E-|^V|^E/, '').replace(/\./g, '').trim();
 
   const infoBox = document.getElementById('info-trabajador');
   const statusVoto = document.getElementById('status-voto');
@@ -171,6 +170,7 @@ async function confirmarVoto() {
   trabajadorSeleccionado.hora = horaFormateada;
 
   actualizarTablas();
+  actualizarDashboard();
   buscarCedula();
 }
 
@@ -205,6 +205,7 @@ function actualizarTablas() {
     return;
   }
 
+  const fragment = document.createDocumentFragment();
   nomina.forEach(p => {
     const tr = document.createElement('tr');
     tr.className = 'border-b hover:bg-slate-50';
@@ -219,8 +220,9 @@ function actualizarTablas() {
       '<td class="p-3">' + p.direccion + '</td>' +
       '<td class="p-3 font-semibold">' + p.estado + '</td>' +
       '<td class="p-3">' + estadoVoto + '</td>';
-    tbodyNomina.appendChild(tr);
+    fragment.appendChild(tr);
   });
+  tbodyNomina.appendChild(fragment);
 }
 
 function actualizarDashboard() {
@@ -392,7 +394,6 @@ function cargarArchivoExcel(e) {
 
     const jsonRows = XLSX.utils.sheet_to_json(sheet, { range: headerRowIdx, defval: "" });
 
-    // Evitar duplicados por cédula dentro del mismo Excel
     const mapaRegistros = new Map();
 
     jsonRows.forEach(row => {
@@ -403,7 +404,9 @@ function cargarArchivoExcel(e) {
       const keyNac = Object.keys(row).find(k => k.trim().toUpperCase().includes("NACIONALIDAD"));
       const keyCargo = Object.keys(row).find(k => k.trim().toUpperCase().includes("CARGO"));
 
-      const valCedula = keyCedula ? row[keyCedula].toString().trim().replace(/^V-|^E-|^V|^E/, '') : "";
+      const valCedula = keyCedula
+        ? row[keyCedula].toString().trim().replace(/^V-|^E-|^V|^E/i, '').replace(/\./g, '').trim()
+        : "";
       if (!valCedula || isNaN(valCedula)) return;
 
       const valNombre = keyNombre ? row[keyNombre].toString().trim() : "SIN NOMBRE";
@@ -413,7 +416,6 @@ function cargarArchivoExcel(e) {
       const valCargo = keyCargo ? row[keyCargo].toString().trim() : "N/A";
       const esEstado = valEstado.toUpperCase() !== "DISTRITO CAPITAL" && valEstado.toUpperCase() !== "CPC";
 
-      // Conserva voto previo si ya existía en memoria
       const previo = nomina.find(p => p.cedula === valCedula);
 
       mapaRegistros.set(valCedula, {
@@ -437,7 +439,6 @@ function cargarArchivoExcel(e) {
       return;
     }
 
-    // Enviar en lotes de 500 registros para evitar límites de payload
     const tamanoLote = 500;
     for (let i = 0; i < registrosAEnviar.length; i += tamanoLote) {
       const lote = registrosAEnviar.slice(i, i + tamanoLote);
